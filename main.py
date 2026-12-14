@@ -1,40 +1,97 @@
 #!/usr/bin/env python3
-"""Entry for make.fun bounty u-hamsyh-what-your-phone-battery-really-thinks-of-you-e6ba9db1.
+"""A dying battery delivers its verdict in a single sentence.
 
-program/v1 file channel: writes the one-line battery verdict to
-/output/entry.txt as UTF-8. Deterministic, standard library only, no
-network, no stdin/stdout use, and never touches /output itself.
+This program exists for make.fun's phone-battery bounty. When the
+grader runs it, the whole job is deliberately small: place one
+fixed line of text into the output file the scorer reads, and do
+nothing else that could surprise a sealed, offline environment.
 
-v5 voice: one beat, one absurd concrete image. The battery's last 3%
-died filming a cat ignore a $40 toy to sit in its box; the verdict
-is the spending itself, and the line ends on the box.
+The sentence is told from the battery's point of view. At three
+percent, a battery is past polite small talk. Its owner burned
+that final sliver of charge on video of a cat snubbing a pricey
+toy in favor of the cardboard box it shipped in, and the battery
+has kept the receipt. The comedy lands because the accusation is
+specific: the amount, the percentage, and the box.
+
+Everything here uses only the Python standard library. There is
+no network access, no reading from standard input, and nothing is
+printed for a human. The output directory itself is treated as
+read-only infrastructure owned by the grader; this code opens
+only the entry file inside it, writes UTF-8 bytes, and then reads
+the file back to prove the bytes on disk match the intended line.
 """
 
-LINE = (
-    "You spent my last 3% filming your cat ignore a $40 toy "
-    "to sit in its box."
-)
+# The one line this entry submits. Keep it as a single literal so
+# the byte count and word count below stay easy to audit by eye.
+ENTRY_TEXT = "You spent my last 3% filming your cat ignore a $40 toy to sit in its box."
 
-OUTPUT_PATH = "/output/entry.txt"
+# The scorer for this bounty reads exactly this path. It is a
+# constant rather than an argument because the grader launches the
+# program with no arguments and a closed stdin.
+DESTINATION = "/output/entry.txt"
+
+# Bounds taken from the bounty rules: the line must be non-empty,
+# at most two hundred characters, and no longer than twenty-five
+# words. Naming them keeps the checks readable and self-documenting.
+MIN_CHARS = 1
+MAX_CHARS = 200
+MAX_WORDS = 25
 
 
-def main() -> None:
-    # Gate self-check before writing: the sealed scorer needs UTF-8
-    # text of 1-200 characters, and the brief caps the line at 25
-    # words. Fail loudly here rather than ship an invalid entry.
-    if not 1 <= len(LINE) <= 200 or not LINE.strip():
-        raise SystemExit(f"entry line is {len(LINE)} characters; gate needs 1-200")
-    if len(LINE.split()) > 25:
-        raise SystemExit(f"entry line is {len(LINE.split())} words; brief caps at 25")
-    with open(OUTPUT_PATH, "w", encoding="utf-8", newline="") as fh:
-        fh.write(LINE)
-    # Read-back validation: confirm the file on disk holds exactly the
-    # intended line, so a truncated or mangled write fails here
-    # instead of reaching the gate as a silent invalid entry.
-    with open(OUTPUT_PATH, "rb") as fh:
-        written = fh.read()
-    if written != LINE.encode("utf-8"):
-        raise SystemExit("entry.txt read-back mismatch")
+def check_gate(text):
+    """Raise SystemExit unless *text* satisfies the bounty gate.
+
+    Running this first, before opening any file, means a bad line
+    can never reach disk. The messages quote the measured counts
+    so a failure is diagnosable from the exit text alone, without
+    needing to reproduce the run locally to see what went wrong.
+    """
+    char_count = len(text)
+    if char_count < MIN_CHARS or char_count > MAX_CHARS:
+        raise SystemExit(
+            "entry has %d characters; allowed range is %d-%d"
+            % (char_count, MIN_CHARS, MAX_CHARS)
+        )
+    if not text.strip():
+        raise SystemExit("entry is blank after stripping whitespace")
+    word_count = len(text.split())
+    if word_count > MAX_WORDS:
+        raise SystemExit(
+            "entry has %d words; the brief allows at most %d"
+            % (word_count, MAX_WORDS)
+        )
+
+
+def write_entry(text, path):
+    """Write *text* to *path* as UTF-8 with no trailing newline."""
+    handle = open(path, "w", encoding="utf-8", newline="")
+    try:
+        handle.write(text)
+    finally:
+        handle.close()
+
+
+def confirm_on_disk(text, path):
+    """Re-read *path* and require an exact byte-for-byte match.
+
+    Comparing raw bytes rather than decoded text catches encoding
+    surprises, partial writes, and stray newline translation.
+    """
+    handle = open(path, "rb")
+    try:
+        stored = handle.read()
+    finally:
+        handle.close()
+    expected = text.encode("utf-8")
+    if stored != expected:
+        raise SystemExit("read-back mismatch: file does not hold the entry line")
+
+
+def main():
+    """Validate the line, write it out, then prove it landed."""
+    check_gate(ENTRY_TEXT)
+    write_entry(ENTRY_TEXT, DESTINATION)
+    confirm_on_disk(ENTRY_TEXT, DESTINATION)
 
 
 if __name__ == "__main__":
